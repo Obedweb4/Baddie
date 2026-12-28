@@ -21,20 +21,22 @@
 <body data-page="watch">
 <div id="agegate">
   <div class="gate">
+    <div class="gate-logo">Bad<em>die</em></div>
     <div class="big">18+</div>
     <h1>Adults only</h1>
     <p class="muted">This website contains adult content. By entering you confirm you are 18 years or older and it is legal to view adult content where you live.</p>
     <div class="row center-row">
-      <button class="btn" id="enterBtn" type="button">I am 18+ — Enter</button>
+      <button class="btn" id="enterBtn" type="button">▶ I am 18+ — Enter Baddie</button>
       <button class="btn ghost" type="button" id="exitBtn">Exit</button>
     </div>
+    <div class="gate-points"><span>HD streaming</span><span>Shareable links</span><span>Private library</span></div>
     <p class="muted gate-note">Your age confirmation is remembered only for this browser session. Favorites and history stay in your browser storage — see <a href="/privacy">Privacy</a>.</p>
   </div>
 </div>
 
 <header>
   <div class="bar">
-    <a class="logo" href="/" aria-label="Baddie home"><b>B</b><span>BADDIE<small>WATCH · DOWNLOAD · 18+</small></span></a>
+    <a class="logo" href="/" aria-label="Baddie home"><span class="logo-mark">B</span><span class="logo-word">Bad<em>die</em><small>Premium · 18+</small></span></a>
     <form class="search" id="searchForm" action="/search" method="get">
       <select id="mode" name="mode" aria-label="Search mode">
         <option value="search">Videos</option>
@@ -64,12 +66,12 @@
       <div class="playermeta">
         <h2 id="playerTitle">Loading video…</h2>
         <p class="muted" id="playerMeta"></p>
-        <div class="row">
-          <button class="btn" id="dlHd" type="button">Download HD</button>
-          <button class="btn ghost" id="dlSd" type="button">Download SD</button>
+        <div class="row sticky-actions">
+          <button class="btn" id="dlHd" type="button">⬇ Download HD</button>
+          <button class="btn ghost" id="dlSd" type="button">⬇ Download SD</button>
           <button class="btn ghost" id="qualityBtn" type="button">Quality: HD</button>
           <button class="btn ghost" id="favBtn" type="button">★ Favorite</button>
-          <button class="btn ghost" id="closePlayer" type="button">Close player</button>
+          <button class="btn ghost" id="closePlayer" type="button">✕ Close</button>
         </div>
         <div class="sharebar" aria-label="Share">
           <span class="sharelabel">Share video</span>
@@ -82,12 +84,16 @@
         <p class="muted" id="playerStatus"></p>
       </div>
     </div>
-    <div class="sectionhead"><h2>Related videos</h2></div>
+    <div class="sectionhead"><h2>More like this</h2><span class="muted">Related videos</span></div>
     <div class="grid" id="relatedGrid"></div>
   </section>
 </main>
 
+<nav class="bottomnav" aria-label="Mobile navigation"><a href="/" class=""><span>⌂</span>Home</a><a href="/categories" class=""><span>▦</span>Categories</a><a href="/favorites" class=""><span>★</span>Favorites</a><a href="/history" class=""><span>◷</span>History</a><a href="/batch" class=""><span>⬇</span>Batch</a></nav>
+
 <footer>
+  <div class="foot-brand">Bad<em>die</em></div>
+  <p class="foot-tag">Watch · Download · Adults only 18+</p>
   <nav class="footnav" aria-label="Footer navigation">
       <a href="/">Home</a>
       <a href="/categories">Categories</a>

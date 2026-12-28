@@ -102,7 +102,7 @@ async function downloadVideo(video, btn) {
 function isFav(link) { return favorites.some(f => f.video_link === link); }
 function syncFavButton() {
   const b = $("favBtn");
-  if (b && state.current) b.textContent = isFav(state.current.video_link) ? "★ Favorited" : "★ Favorite";
+  if (b && state.current) { b.textContent = isFav(state.current.video_link) ? "★ Favorited" : "★ Favorite"; b.classList.toggle("ghost", !isFav(state.current.video_link)); }
 }
 function toggleFav(video) {
   if (isFav(video.video_link)) favorites = favorites.filter(f => f.video_link !== video.video_link);
@@ -125,6 +125,9 @@ function card(video) {
     img.referrerPolicy = "no-referrer";
     thumb.appendChild(img);
   }
+  const play = document.createElement("span");
+  play.className = "playicon"; play.textContent = "▶"; play.setAttribute("aria-hidden", "true");
+  thumb.appendChild(play);
   if (video.duration) {
     const badge = document.createElement("span");
     badge.className = "badge"; badge.textContent = video.duration;
@@ -136,7 +139,7 @@ function card(video) {
   titleLink.href = href; titleLink.textContent = video.title || "Untitled";
   title.appendChild(titleLink);
   const meta = document.createElement("div"); meta.className = "meta";
-  meta.textContent = video.views ? video.views + " views" : "";
+  meta.textContent = video.views ? "👁 " + video.views + " views" : "";
   const actions = document.createElement("div"); actions.className = "actions";
   const watchBtn = document.createElement("a");
   watchBtn.className = "btn watch"; watchBtn.href = href; watchBtn.textContent = "▶ Watch";
@@ -153,6 +156,20 @@ function card(video) {
   el.append(thumb, body);
   return el;
 }
+function setHero(video) {
+  const img = $("heroImg"); if (!img || !video) return;
+  const thumb = safeHttpUrl(video.thumbnail); if (!thumb) return;
+  img.onload = () => img.classList.add("show");
+  img.src = thumb;
+  const btn = $("heroWatchBtn"); if (btn) btn.href = watchUrl(video);
+  const feat = $("heroFeatured");
+  if (feat && video.title) {
+    feat.textContent = "";
+    const strong = document.createElement("strong"); strong.textContent = "Featured: ";
+    feat.append(strong, document.createTextNode(video.title));
+    feat.classList.remove("hidden");
+  }
+}
 function renderList(videos, append = false) {
   const grid = $("grid"); if (!grid) return;
   if (!append) grid.textContent = "";
@@ -167,12 +184,14 @@ async function browse(append = false) {
   if (PAGE === "history") { renderList(historyList); const m = $("resultsMeta"); if (m) m.textContent = historyList.length ? `${historyList.length} watched` : ""; return; }
   if (!$("grid")) return;
   skeletons();
+  if ($("resultsMeta")) $("resultsMeta").textContent = "Loading…";
   const field = state.mode === "search" ? "q" : state.mode === "actor" ? "name" : "slug";
   try {
     const result = await api("/" + state.mode, { [field]: state.query, page: state.page });
     const videos = result.results || [];
+    if (PAGE === "home" && !append && videos.length) setHero(videos[0]);
     renderList(videos, append);
-    const title = PAGE === "home" ? "Popular right now"
+    const title = PAGE === "home" ? "Trending now"
       : state.mode === "category" ? `Category: ${state.query}`
       : state.mode === "actor" ? `Actor: ${state.query}`
       : `Results for “${state.query}”`;
