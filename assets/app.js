@@ -686,6 +686,7 @@ function setNavMenu(open) {
   navMenuBtn.setAttribute("aria-expanded", String(open));
   navMenuBtn.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
 }
+setNavMenu(false);
 if (navMenuBtn) navMenuBtn.onclick = (e) => { e.stopPropagation(); setNavMenu(!topNavbar.classList.contains("menu-open")); };
 document.querySelectorAll(".navbar-link").forEach(a => a.addEventListener("click", () => setNavMenu(false)));
 document.addEventListener("click", (e) => { if (topNavbar && !topNavbar.contains(e.target)) setNavMenu(false); });
@@ -767,3 +768,48 @@ if (sessionStorage.getItem("ox_adult") === "1") {
     initPageData();
   };
 }
+
+
+// ---- PWA: install prompt + service worker (app shell only) ----
+(function initPwa() {
+  const installBtns = () => document.querySelectorAll(".installBtn");
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  let deferredPrompt = null;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+  function showInstall(show) { installBtns().forEach((b) => b.classList.toggle("hidden", !show || standalone)); }
+  if (!standalone && isIos && isSafari) showInstall(true); // iOS has no beforeinstallprompt
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; showInstall(true); });
+  window.addEventListener("appinstalled", () => { deferredPrompt = null; showInstall(false); toast("Baddie installed"); });
+  installBtns().forEach((b) => b.addEventListener("click", async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch { /* dismissed */ }
+      deferredPrompt = null; showInstall(false);
+    } else if (isIos) {
+      toast("On iPhone/iPad: tap Share, then Add to Home Screen");
+    } else {
+      toast("Use your browser menu: Install app / Add to Home Screen");
+    }
+  }));
+  const retry = $("retryBtn");
+  if (retry) retry.onclick = () => location.reload();
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", async () => {
+      try {
+        const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        reg.addEventListener("updatefound", () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "installed" && navigator.serviceWorker.controller) {
+              toast("Baddie update ready — tap to reload");
+              const t = $("toast");
+              if (t) t.onclick = () => { worker.postMessage({ type: "SKIP_WAITING" }); location.reload(); };
+            }
+          });
+        });
+      } catch { /* PWA is progressive enhancement; site works without it */ }
+    });
+  }
+})();

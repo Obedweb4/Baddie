@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>About — Baddie (18+)</title>
 <meta name="description" content="About Baddie: modern search, streaming and downloads for adults.">
 <meta name="theme-color" content="#0a0514">
@@ -15,7 +15,15 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" id="twitterTitle" content="About — Baddie (18+)">
 <meta name="twitter:description" id="twitterDescription" content="About Baddie: modern search, streaming and downloads for adults.">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Baddie">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/assets/app.css?v=20261228-mobile1">
 </head>
 <body data-page="about">
 <div id="agegate">
@@ -82,6 +90,7 @@
     </form>
     <span class="navbar-badge" aria-label="Adults only, 18 plus">18+</span>
     <button class="btn ghost navbar-action" id="pasteBtn" type="button">Paste link</button>
+    <button class="btn navbar-action installBtn hidden" type="button">⬇ Install App</button>
     <button class="btn ghost navbar-action" id="sharePageBtn" type="button" aria-label="Share this page">↗ Share</button>
   </div>
 </header>
@@ -122,6 +131,7 @@
   </nav>
   <div class="sharebar" aria-label="Share">
           <span class="sharelabel">Share Baddie</span>
+          <button class="sharebtn installBtn hidden" type="button"><span class="dot">⬇</span>Install App</button>
           <button class="sharebtn" type="button" data-share-scope="page" data-share="native"><span class="dot">↗</span>Share</button>
           <button class="sharebtn" type="button" data-share-scope="page" data-share="copy"><span class="dot">⧉</span>Copy link</button>
           <button class="sharebtn" type="button" data-share-scope="page" data-share="whatsapp"><span class="dot">WA</span>WhatsApp</button>
@@ -131,6 +141,6 @@
   <p>Baddie · Adults only (18+) · Powered by <a href="https://apis.obedtech.co.ke" target="_blank" rel="noopener noreferrer">Obed Tech API</a></p>
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/assets/app.js" defer></script>
+<script src="/assets/app.js?v=20261228-mobile1" defer></script>
 </body>
 </html>
