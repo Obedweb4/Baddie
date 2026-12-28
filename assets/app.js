@@ -3,11 +3,22 @@ const API = "https://apis.obedtech.co.ke/api/v1/xnxx";
 const $ = (id) => document.getElementById(id);
 const PAGE = document.body.dataset.page || "home";
 const params = new URLSearchParams(location.search);
-const state = { mode: "search", query: "popular", page: 1, current: null, files: null, quality: "high", hls: null, started: false, related: [] };
+function connectionSlow() {
+  const c = navigator.connection || {};
+  return Boolean(c.saveData) || ["slow-2g", "2g", "3g"].includes(c.effectiveType || "");
+}
+function preferredQuality() {
+  try {
+    const saved = localStorage.getItem("ox_quality");
+    if (saved === "high" || saved === "low") return saved;
+  } catch { /* storage blocked */ }
+  return connectionSlow() ? "low" : "high";
+}
+const state = { mode: "search", query: "popular", page: 1, current: null, files: null, quality: preferredQuality(), hls: null, started: false, related: [], browseSeq: 0 };
 const CATEGORIES = ["milf","amateur","anal","bbw","blonde","brunette","ebony","hardcore","lesbian","massage","mature","pov","public","solo","threesome","webcam"];
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota/blocked: never break the page */ } }
 };
 let favorites = store.get("ox_favorites", []);
 let historyList = store.get("ox_history", []);
@@ -76,11 +87,83 @@ function syncBrowseUrl() {
   updateMeta(document.title);
 }
 
+const apiInflight = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function apiOnce(path, body, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(API + path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: ctrl.signal
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      const err = new Error(data?.error || (res.status === 429
+        ? "The video service is busy right now (rate limited). Please retry in a moment."
+        : `Request failed (${res.status})`));
+      err.status = res.status;
+      const ra = Number(res.headers.get("Retry-After"));
+      if (Number.isFinite(ra) && ra > 0) err.retryAfterMs = Math.min(ra * 1000, 8000);
+      throw err;
+    }
+    return data.result;
+  } finally { clearTimeout(timer); }
+}
+function apiCooldownLeftMs() {
+  try { return Math.max(0, Number(localStorage.getItem("ox_api_cooldown_until") || 0) - Date.now()); }
+  catch { return 0; }
+}
+function setApiCooldown(ms) {
+  try { localStorage.setItem("ox_api_cooldown_until", String(Date.now() + ms)); } catch { /* ignore */ }
+}
+function quotaError(ms) {
+  const secs = Math.max(1, Math.ceil(ms / 1000));
+  const err = new Error(`The video service is busy or out of quota. Try again in about ${secs}s.`);
+  err.status = 429; err.quota = true; err.retryInSec = secs;
+  return err;
+}
 async function api(path, body) {
-  const res = await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.success) throw new Error(data?.error || `Request failed (${res.status})`);
-  return data.result;
+  const cooldown = apiCooldownLeftMs();
+  if (cooldown > 0) throw quotaError(cooldown); // circuit breaker: zero calls while cooling down
+  const key = path + "|" + JSON.stringify(body || {});
+  if (apiInflight.has(key)) return apiInflight.get(key);
+  const run = (async () => {
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return await apiOnce(path, body, 12000); }
+      catch (e) {
+        lastErr = e;
+        if (e.status === 429 || /busy|quota|rate limit/i.test(e.message || "")) {
+          // Quota protection: do not hammer a busy/quota-limited service.
+          setApiCooldown(e.retryAfterMs || 60000);
+          throw quotaError(apiCooldownLeftMs() || e.retryAfterMs || 60000);
+        }
+        const retryable = e.name === "AbortError" || e instanceof TypeError || e.status >= 500;
+        if (!retryable || attempt === 2) break;
+        await sleep(e.retryAfterMs || (700 * 2 ** attempt + Math.random() * 400));
+      }
+    }
+    if (lastErr && lastErr.name === "AbortError") throw new Error("The video service took too long to respond. Check your connection and retry.");
+    throw lastErr;
+  })();
+  apiInflight.set(key, run);
+  try { return await run; } finally { apiInflight.delete(key); }
+}
+// Last-good content cache: refresh renders instantly, then updates in background.
+const CONTENT_CACHE_KEY = "ox_content_cache_v1";
+function contentCacheGet(key) {
+  const all = store.get(CONTENT_CACHE_KEY, {});
+  const hit = all && typeof all === "object" ? all[key] : null;
+  return hit && Array.isArray(hit.videos) && hit.videos.length ? hit : null;
+}
+function contentCacheSet(key, videos, count) {
+  if (!videos || !videos.length) return;
+  const all = store.get(CONTENT_CACHE_KEY, {});
+  const map = all && typeof all === "object" ? all : {};
+  map[key] = { at: Date.now(), videos: videos.slice(0, 60), count: count || videos.length };
+  Object.keys(map).sort((a, b) => (map[b].at || 0) - (map[a].at || 0)).slice(12).forEach((k) => delete map[k]);
+  store.set(CONTENT_CACHE_KEY, map);
 }
 function saveFile(url, title) {
   url = safeHttpUrl(url);
@@ -121,7 +204,8 @@ function card(video) {
   thumb.setAttribute("aria-label", "Watch " + (video.title || "video"));
   if (thumbUrl) {
     const img = document.createElement("img");
-    img.loading = "lazy"; img.src = thumbUrl; img.alt = "";
+    img.loading = "lazy"; img.decoding = "async"; img.src = thumbUrl; img.alt = "";
+    img.onerror = () => { img.remove(); thumb.classList.add("thumb-fallback"); };
     img.referrerPolicy = "no-referrer";
     thumb.appendChild(img);
   }
@@ -179,63 +263,152 @@ function renderList(videos, append = false) {
 }
 function skeletons() { const g = $("grid"); if (!g) return; g.textContent = ""; for (let i = 0; i < 12; i++) { const d = document.createElement("div"); d.className = "skel"; g.appendChild(d); } }
 
-async function browse(append = false) {
+function browseTitle() {
+  return PAGE === "home" ? "Trending now"
+    : state.mode === "category" ? `Category: ${state.query}`
+    : state.mode === "actor" ? `Actor: ${state.query}`
+    : `Results for \u201c${state.query}\u201d`;
+}
+function applyBrowseChrome(count) {
+  const title = browseTitle();
+  if ($("resultsTitle")) $("resultsTitle").textContent = title;
+  if (PAGE === "search") {
+    updateMeta(`${title} \u2014 Baddie (18+)`, `Shareable Baddie results for ${state.query}. Adults only.`);
+    const h = $("searchHeading");
+    if (h) { h.textContent = title.split(":")[0] + " "; const sp = document.createElement("span"); sp.textContent = state.query; h.appendChild(sp); }
+  }
+  if ($("resultsMeta")) $("resultsMeta").textContent = count ? `${count} videos` : "";
+  if ($("pageLabel")) $("pageLabel").textContent = "Page " + state.page;
+  if ($("prevBtn")) $("prevBtn").disabled = state.page <= 1;
+}
+function setPagerVisible(show) {
+  document.querySelectorAll(".pager").forEach((el) => el.classList.toggle("hidden", !show));
+}
+function showBrowseError(message, hasContent) {
+  const empty = $("emptyMsg"); if (!empty) return;
+  empty.textContent = "";
+  const p = document.createElement("p");
+  p.textContent = hasContent
+    ? "Showing saved results \u2014 the video service could not be reached. " + message
+    : message;
+  const btn = document.createElement("button");
+  btn.className = "btn"; btn.type = "button"; btn.textContent = "Retry";
+  const tick = () => {
+    const left = apiCooldownLeftMs();
+    if (left > 0) {
+      btn.disabled = true;
+      btn.textContent = `Retry in ${Math.ceil(left / 1000)}s`;
+      setTimeout(tick, 1000);
+    } else { btn.disabled = false; btn.textContent = "Retry"; }
+  };
+  tick();
+  btn.onclick = () => browse(false, true);
+  empty.append(p, btn);
+  empty.classList.remove("hidden");
+}
+async function browse(append = false, forceRefresh = false) {
   if (PAGE === "favorites") { renderList(favorites); const m = $("resultsMeta"); if (m) m.textContent = favorites.length ? `${favorites.length} saved` : ""; return; }
   if (PAGE === "history") { renderList(historyList); const m = $("resultsMeta"); if (m) m.textContent = historyList.length ? `${historyList.length} watched` : ""; return; }
   if (!$("grid")) return;
-  skeletons();
-  if ($("resultsMeta")) $("resultsMeta").textContent = "Loading…";
+  const seq = ++state.browseSeq;
+  const cacheKey = `${state.mode}|${state.query}|${state.page}`;
+  const cached = append ? null : contentCacheGet(cacheKey);
+  if (cached) {
+    renderList(cached.videos);
+    if (PAGE === "home" && cached.videos.length) setHero(cached.videos[0]);
+    applyBrowseChrome(cached.count);
+    setPagerVisible(true);
+    const fresh = Date.now() - (cached.at || 0) < 10 * 60 * 1000;
+    if (fresh && !forceRefresh) {
+      // Fresh cache: zero API calls on refresh (quota protection).
+      if ($("resultsMeta")) $("resultsMeta").textContent = `${cached.count || cached.videos.length} videos \u00b7 saved results`;
+      return;
+    }
+    if ($("resultsMeta")) $("resultsMeta").textContent = "Saved results \u00b7 updating\u2026";
+  } else if (!append) {
+    setPagerVisible(false);
+    skeletons();
+    if ($("resultsMeta")) $("resultsMeta").textContent = "Loading\u2026";
+  } else if ($("moreBtn")) {
+    $("moreBtn").disabled = true; $("moreBtn").textContent = "Loading\u2026";
+  }
   const field = state.mode === "search" ? "q" : state.mode === "actor" ? "name" : "slug";
   try {
     const result = await api("/" + state.mode, { [field]: state.query, page: state.page });
+    if (seq !== state.browseSeq) return; // a newer navigation/refresh won
     const videos = result.results || [];
+    if (!append) contentCacheSet(cacheKey, videos, result.count);
     if (PAGE === "home" && !append && videos.length) setHero(videos[0]);
-    renderList(videos, append);
-    const title = PAGE === "home" ? "Trending now"
-      : state.mode === "category" ? `Category: ${state.query}`
-      : state.mode === "actor" ? `Actor: ${state.query}`
-      : `Results for “${state.query}”`;
-    if ($("resultsTitle")) $("resultsTitle").textContent = title;
-    if (PAGE === "search") {
-      updateMeta(`${title} — Baddie (18+)`, `Shareable Baddie results for ${state.query}. Adults only.`);
-      const h = $("searchHeading"); if (h) { h.textContent = title.split(":")[0] + " "; const sp = document.createElement("span"); sp.textContent = state.query; h.appendChild(sp); }
-    }
-    if ($("resultsMeta")) $("resultsMeta").textContent = result.count ? `${result.count} videos` : "";
-    if ($("pageLabel")) $("pageLabel").textContent = "Page " + state.page;
-    if ($("prevBtn")) $("prevBtn").disabled = state.page <= 1;
+    if (videos.length || !cached) renderList(videos, append);
+    if (!videos.length && !append && !cached) showBrowseError("No videos came back for this page. Try another search.", false);
+    applyBrowseChrome(result.count);
+    setPagerVisible(videos.length > 0 || Boolean(cached));
   } catch (e) {
-    $("grid").textContent = "";
-    const empty = $("emptyMsg");
-    if (empty) { empty.textContent = e.message; empty.classList.remove("hidden"); }
+    if (seq !== state.browseSeq) return;
+    if (cached) {
+      showBrowseError(e.message, true);
+      if ($("resultsMeta")) $("resultsMeta").textContent = "Saved results \u00b7 service busy";
+    } else if (append) {
+      state.page = Math.max(1, state.page - 1); syncBrowseUrl();
+      toast(e.message);
+    } else {
+      $("grid").textContent = "";
+      setPagerVisible(false);
+      showBrowseError(e.message, false);
+      if ($("resultsMeta")) $("resultsMeta").textContent = "";
+      if ($("resultsTitle")) $("resultsTitle").textContent = browseTitle();
+    }
+  } finally {
+    if ($("moreBtn")) { $("moreBtn").disabled = false; $("moreBtn").textContent = "Load more"; }
   }
 }
 
-async function watch(video) {
+function streamCacheGet(link) {
+  try {
+    const hit = JSON.parse(sessionStorage.getItem("ox_stream_cache") || "null");
+    if (hit && hit.link === link && Date.now() - hit.at < 5 * 60 * 1000 && hit.file) return hit.file;
+  } catch { /* ignore */ }
+  return null;
+}
+function streamCacheSet(link, file) {
+  try { sessionStorage.setItem("ox_stream_cache", JSON.stringify({ link, file, at: Date.now() })); } catch { /* ignore */ }
+}
+function streamCacheClear() { try { sessionStorage.removeItem("ox_stream_cache"); } catch { /* ignore */ } }
+async function watch(video, forceFresh = false) {
   state.current = video; state.related = []; player.resumeApplied = false; player.sourceKind = null;
   if ($("playerTitle")) $("playerTitle").textContent = video.title || "Watch on Baddie";
-  if ($("playerMeta")) $("playerMeta").textContent = [video.duration, video.views ? video.views + " views" : ""].filter(Boolean).join(" · ");
-  if ($("playerStatus")) $("playerStatus").textContent = "Loading stream…";
+  if ($("playerMeta")) $("playerMeta").textContent = [video.duration, video.views ? video.views + " views" : ""].filter(Boolean).join(" \u00b7 ");
+  if ($("playerStatus")) { $("playerStatus").textContent = "Loading stream\u2026"; $("playerStatus").classList.remove("error"); }
   if ($("player")) $("player").poster = safeHttpUrl(video.thumbnail) || "";
-  updateMeta(`${video.title || "Watch"} — Baddie (18+)`, "Watch and download this video on Baddie. Adults only.");
-  syncFavButton();
+  updateMeta(`${video.title || "Watch"} \u2014 Baddie (18+)`, "Watch and download this video on Baddie. Adults only.");
+  syncFavButton(); syncQualityUi();
   historyList = [video, ...historyList.filter(h => h.video_link !== video.video_link)].slice(0, 60);
   store.set("ox_history", historyList);
   try {
-    const [file, details] = await Promise.allSettled([
-      api("/download", { video_link: video.video_link }),
-      api("/video", { video_link: video.video_link })
-    ]);
-    if (file.status !== "fulfilled") throw file.reason;
-    state.files = file.value;
-    if (details.status === "fulfilled" && details.value.title) {
-      state.current = { ...video, title: details.value.title };
-      if ($("playerTitle")) $("playerTitle").textContent = details.value.title;
-      updateMeta(`${details.value.title} — Baddie (18+)`, "Watch and download this video on Baddie. Adults only.");
+    // Stream first: details/related used to fire in parallel and compete for
+    // the rate-limited API + bandwidth, delaying/stalling playback start.
+    let file = forceFresh ? null : streamCacheGet(video.video_link);
+    if (!file) {
+      file = await api("/download", { video_link: video.video_link });
+      streamCacheSet(video.video_link, file);
     }
+    state.files = file;
     playCurrent();
     if ($("playerStatus")) $("playerStatus").textContent = "";
-    loadRelated(video);
+    const later = () => {
+      api("/video", { video_link: video.video_link }).then((details) => {
+        if (details && details.title && state.current && state.current.video_link === video.video_link) {
+          state.current = { ...state.current, title: details.title };
+          if ($("playerTitle")) $("playerTitle").textContent = details.title;
+          updateMeta(`${details.title} \u2014 Baddie (18+)`, "Watch and download this video on Baddie. Adults only.");
+        }
+      }).catch(() => { /* title already shown from link */ });
+      loadRelated(video);
+    };
+    if ("requestIdleCallback" in window) requestIdleCallback(later, { timeout: 4000 });
+    else setTimeout(later, 1800);
   } catch (e) {
+    streamCacheClear();
     if ($("playerStatus")) { $("playerStatus").textContent = e.message; $("playerStatus").classList.add("error"); }
     showPlayerError(e.message);
   }
@@ -351,11 +524,17 @@ function togglePlay() {
 function applyHlsQuality() {
   const hls = state.hls;
   if (!hls || !hls.levels || hls.levels.length < 2) return false;
-  const heights = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).sort((a, b) => a.h - b.h);
-  let pick;
-  if (state.quality === "high") pick = heights[heights.length - 1].i;
-  else { const sd = heights.filter(x => x.h && x.h <= 480); pick = (sd.length ? sd[sd.length - 1] : heights[0]).i; }
-  hls.currentLevel = pick;
+  if (state.quality === "high") {
+    // Auto ABR capped to player size. Forcing the top level (old behaviour)
+    // caused constant rebuffering on mobile data.
+    hls.autoLevelCapping = -1;
+    if (hls.currentLevel !== -1) hls.currentLevel = -1;
+  } else {
+    const heights = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).sort((a, b) => a.h - b.h);
+    const sd = heights.filter(x => x.h && x.h <= 480);
+    hls.autoLevelCapping = (sd.length ? sd[sd.length - 1] : heights[0]).i;
+    if (hls.currentLevel > hls.autoLevelCapping) hls.nextLevel = hls.autoLevelCapping;
+  }
   return true;
 }
 function fallbackToMp4(reason) {
@@ -384,9 +563,20 @@ function playCurrent(opts = {}) {
   if (hlsUrl && window.Hls && Hls.isSupported()) {
     player.sourceKind = "hls";
     state.hls = new Hls({
-      capLevelToPlayerSize: true, maxBufferLength: 30, backBufferLength: 30,
-      maxMaxBufferLength: 60, startLevel: -1, enableWorker: true,
-      manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4
+      // Reliability over max quality: start low, ABR up, deep VOD buffer.
+      capLevelToPlayerSize: true, capLevelOnFPSDrop: true,
+      startLevel: 0, autoStartLoad: true, startFragPrefetch: true,
+      lowLatencyMode: false, progressive: true, enableWorker: true,
+      maxBufferLength: 45, maxMaxBufferLength: 90, backBufferLength: 30,
+      maxBufferSize: 60 * 1000 * 1000, maxBufferHole: 0.5,
+      abrEwmaDefaultEstimate: connectionSlow() ? 700000 : 2500000,
+      abrBandWidthFactor: 0.85, abrBandWidthUpFactor: 0.7,
+      manifestLoadingTimeOut: 10000, manifestLoadingMaxRetry: 2,
+      manifestLoadingRetryDelay: 1000, manifestLoadingMaxRetryTimeout: 8000,
+      levelLoadingTimeOut: 10000, levelLoadingMaxRetry: 3,
+      levelLoadingRetryDelay: 1000, levelLoadingMaxRetryTimeout: 8000,
+      fragLoadingTimeOut: 20000, fragLoadingMaxRetry: 4,
+      fragLoadingRetryDelay: 1000, fragLoadingMaxRetryTimeout: 8000
     });
     state.hls.loadSource(hlsUrl); state.hls.attachMedia(v);
     state.hls.on(Hls.Events.MANIFEST_PARSED, () => applyHlsQuality());
@@ -416,6 +606,7 @@ function playCurrent(opts = {}) {
 function switchQuality() {
   const v = $("player"); if (!v) return;
   state.quality = state.quality === "high" ? "low" : "high";
+  try { localStorage.setItem("ox_quality", state.quality); } catch { /* ignore */ }
   syncQualityUi(); hidePlayerError();
   if (player.sourceKind === "hls" && applyHlsQuality()) {
     showSpinner(true);
@@ -448,7 +639,10 @@ function initPlayerControls() {
   if ($("endNextBtn")) $("endNextBtn").onclick = goNext;
   if ($("replayBtn")) $("replayBtn").onclick = () => { $("endScreen")?.classList.add("hidden"); v.currentTime = 0; v.play().catch(() => {}); };
   if ($("moreBtn2")) $("moreBtn2").onclick = () => { $("endScreen")?.classList.add("hidden"); $("relatedGrid")?.scrollIntoView({ behavior: "smooth" }); };
-  if ($("retryBtn")) $("retryBtn").onclick = () => playCurrent({ startAt: v.currentTime || savedResume() || 0, autoplay: true });
+  if ($("retryBtn")) $("retryBtn").onclick = () => {
+    if (state.current) { streamCacheClear(); watch(state.current, true); }
+    else playCurrent({ startAt: v.currentTime || savedResume() || 0, autoplay: true });
+  };
   if ($("errorQualityBtn")) $("errorQualityBtn").onclick = () => { hidePlayerError(); switchQuality(); };
   if ($("restartBtn")) $("restartBtn").onclick = () => { clearResume(); v.currentTime = 0; $("resumeBar")?.classList.add("hidden"); v.play().catch(() => {}); };
   if ($("resumeDismiss")) $("resumeDismiss").onclick = () => $("resumeBar")?.classList.add("hidden");
@@ -527,7 +721,7 @@ function initPlayerControls() {
   v.addEventListener("durationchange", updateSeekUi);
   v.addEventListener("play", () => { syncPlayUi(); showControls(); });
   v.addEventListener("pause", () => { syncPlayUi(); showControls(true); saveResume(true); });
-  v.addEventListener("playing", () => { showSpinner(false); hidePlayerError(); if ($("playerStatus")) $("playerStatus").textContent = ""; syncPlayUi(); });
+  v.addEventListener("playing", () => { player.stallRecoveries = 0; clearTimeout(player.stallTimer); showSpinner(false); hidePlayerError(); if ($("playerStatus")) $("playerStatus").textContent = ""; syncPlayUi(); });
   v.addEventListener("waiting", () => { showSpinner(true); armStallRecovery(); });
   v.addEventListener("stalled", () => { showSpinner(true); armStallRecovery(); });
   v.addEventListener("canplay", () => showSpinner(false));
@@ -549,12 +743,36 @@ function initPlayerControls() {
     clearTimeout(player.stallTimer);
     player.stallTimer = setTimeout(() => {
       if (v.paused || v.ended || v.readyState >= 3) { showSpinner(false); return; }
-      if (player.stallRecoveries >= 2) { showPlayerError("Playback keeps stalling. Retry, or switch to SD for a lighter stream."); return; }
       player.stallRecoveries++;
-      if ($("playerStatus")) $("playerStatus").textContent = "Buffering is slow — recovering stream…";
-      if (state.hls) { try { state.hls.startLoad(); } catch { /* retry below */ } }
-      else if (Number.isFinite(v.duration)) { const at = v.currentTime; v.load(); player.pendingStart = at; player.pendingAutoplay = true; }
-    }, 12000);
+      if ($("playerStatus")) $("playerStatus").textContent = "Buffering\u2026 recovering stream (try " + player.stallRecoveries + ")";
+      if (player.stallRecoveries === 1) {
+        // Gentle nudge past a buffer hole + resume fragment loading.
+        try { v.currentTime = Math.min(v.currentTime + 0.1, v.duration || v.currentTime + 0.1); } catch { /* ignore */ }
+        if (state.hls) { try { state.hls.startLoad(v.currentTime); } catch { /* next step */ } }
+        v.play().catch(() => {});
+        armStallRecovery();
+      } else if (player.stallRecoveries === 2) {
+        // Step down instead of looping at a bitrate the network cannot sustain.
+        if (state.quality === "high") {
+          state.quality = "low";
+          try { localStorage.setItem("ox_quality", "low"); } catch { /* ignore */ }
+          syncQualityUi();
+          toast("Slow connection \u2014 switched to SD for smoother playback");
+          if (player.sourceKind === "hls" && applyHlsQuality()) {
+            if (state.hls) { try { state.hls.startLoad(v.currentTime); } catch { /* ignore */ } }
+            v.play().catch(() => {});
+            armStallRecovery();
+            return;
+          }
+          playCurrent({ startAt: v.currentTime || 0, autoplay: true });
+          return;
+        }
+        if (state.hls) { try { state.hls.recoverMediaError(); } catch { /* next step */ } }
+        armStallRecovery();
+      } else if (!fallbackToMp4("Stream kept stalling \u2014 switched to MP4 fallback.")) {
+        showPlayerError("Playback keeps stalling on this connection. Retry, or switch to SD for a lighter stream.");
+      }
+    }, 8000);
   }
   document.addEventListener("keydown", (e) => {
     if (PAGE !== "watch" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -580,8 +798,17 @@ function initPlayerControls() {
 async function loadRelated(video) {
   const grid = $("relatedGrid"); if (!grid) return;
   grid.textContent = "";
+  const relKey = "related|" + video.video_link;
+  const relCached = contentCacheGet(relKey);
+  if (relCached) {
+    state.related = relCached.videos.slice(0, 12);
+    if ($("nextBtn2")) $("nextBtn2").disabled = !state.related.length;
+    state.related.forEach(v => grid.appendChild(card(v)));
+    return;
+  }
   try {
     const result = await api("/related", { video_link: video.video_link, page: 1 });
+    contentCacheSet(relKey, result.results || [], result.count);
     state.related = (result.results || []).slice(0, 12);
     if ($("nextBtn2")) $("nextBtn2").disabled = !state.related.length;
     state.related.forEach(v => grid.appendChild(card(v)));
@@ -760,6 +987,8 @@ if ($("batchBtn")) $("batchBtn").onclick = async () => {
 // Deep links stay gated: no API data loads until the visitor enters.
 if (sessionStorage.getItem("ox_adult") === "1") {
   const gate = $("agegate"); if (gate) gate.remove();
+  initPageData();
+} else if (!$("agegate")) {
   initPageData();
 } else if ($("enterBtn")) {
   $("enterBtn").onclick = () => {
