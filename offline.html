@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline — Baddie (18+)</title>
+<meta name="description" content="You are offline. Baddie app shell, favorites and history are available on this device. Adults only.">
+<meta name="theme-color" content="#0a0514">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Baddie">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body data-page="offline">
+<div id="agegate">
+  <div class="gate">
+    <div class="gate-logo">Baddie</div>
+    <div class="big">18+</div>
+    <h1>Adults only</h1>
+    <p class="muted">This website contains adult content. By entering you confirm you are 18 years or older and it is legal to view adult content where you live.</p>
+    <div class="row center-row">
+      <button class="btn" id="enterBtn" type="button">▶ I am 18+ — Enter Baddie</button>
+      <button class="btn ghost" type="button" id="exitBtn">Exit</button>
+    </div>
+    <p class="muted gate-note">Age confirmation is remembered only for this browser session.</p>
+  </div>
+</div>
+<main class="content offline-main">
+  <section class="hero offline-hero">
+    <p class="eyebrow">Offline · Baddie PWA</p>
+    <h1>You are <span>offline.</span></h1>
+    <p>The app shell is saved on this device. Streaming and downloads need a connection, but your private favorites and history stay in your browser storage.</p>
+    <div class="hero-cta">
+      <button class="btn" id="retryBtn" type="button">↻ Retry connection</button>
+      <a class="btn ghost" href="/">Home</a>
+      <a class="btn ghost" href="/favorites">★ Favorites</a>
+      <a class="btn ghost" href="/history">History</a>
+    </div>
+    <p class="muted">Adults only (18+). No API, video or download data is cached by the service worker.</p>
+  </section>
+</main>
+<nav class="bottomnav" aria-label="Mobile navigation"><a href="/"><span>⌂</span>Home</a><a href="/categories"><span>▦</span>Categories</a><a href="/favorites"><span>★</span>Favorites</a><a href="/history"><span>◷</span>History</a><a href="/batch"><span>⬇</span>Batch</a></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

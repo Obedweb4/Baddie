@@ -539,3 +539,9 @@ body{padding-top:var(--navbar-h)}
   .navbar .bar,.navbar-logo .logo-mark,.navbar-link{transition:none}
   .navbar-link:hover{transform:none}
 }
+
+/* PWA install + offline */
+.installBtn{white-space:nowrap}
+.offline-main{max-width:980px;margin:0 auto;padding:24px 18px 110px}
+.offline-hero{min-height:62vh}
+@media (max-width:1240px){.navbar .installBtn{display:none}}
