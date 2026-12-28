@@ -1,18 +1,18 @@
 /* Baddie PWA service worker — app shell only.
    Never caches API responses, video/media, downloads, or cross-origin content.
    Favorites/history stay in localStorage and are never handled here. */
-const VERSION = "baddie-shell-v1";
+const VERSION = "baddie-shell-v2";
 const SHELL_CACHE = VERSION + "-shell";
 const STATIC_CACHE = VERSION + "-static";
 const SHELL = [
   "/", "/index.html", "/search.html", "/categories.html", "/watch.html",
   "/favorites.html", "/history.html", "/batch.html", "/about.html",
   "/privacy.html", "/terms.html", "/dmca.html", "/offline.html", "/offline",
-  "/assets/app.css", "/assets/app.js", "/manifest.webmanifest",
+  "/assets/app.css?v=20261228-mobile1", "/assets/app.js?v=20261228-mobile1", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png", "/icons/favicon-64.png", "/favicon.ico"
 ];
-const STATIC_PATHS = new Set(SHELL);
+const STATIC_PATHS = new Set(SHELL.map((u) => new URL(u, self.location.origin).pathname));
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)));
 });

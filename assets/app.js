@@ -686,6 +686,7 @@ function setNavMenu(open) {
   navMenuBtn.setAttribute("aria-expanded", String(open));
   navMenuBtn.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
 }
+setNavMenu(false);
 if (navMenuBtn) navMenuBtn.onclick = (e) => { e.stopPropagation(); setNavMenu(!topNavbar.classList.contains("menu-open")); };
 document.querySelectorAll(".navbar-link").forEach(a => a.addEventListener("click", () => setNavMenu(false)));
 document.addEventListener("click", (e) => { if (topNavbar && !topNavbar.contains(e.target)) setNavMenu(false); });
