@@ -14,6 +14,7 @@ it calls your public API, server-side. Deployed on Vercel as a static site.
 - `/favorites` — saved favorites (browser storage)
 - `/history` — watch history (browser storage)
 - `/batch` — batch download, up to 10 links
+- `/about`, `/privacy`, `/terms`, `/dmca` — trust & legal pages
 
 `vercel.json` enables clean URLs and rewrites each route to its `.html` file,
 so direct load, refresh and back/forward on deep links work on Vercel.
@@ -31,6 +32,18 @@ Shared styling/logic lives in `assets/app.css` and `assets/app.js`.
 - Pagination and Load more, with the page number kept in the URL
 - Share buttons (native share, copy link, WhatsApp, X, Telegram) that share
   the current Baddie page/video URL
+
+## Security & trust
+- Security headers in `vercel.json`: Content-Security-Policy, HSTS,
+  nosniff, frame denial, referrer and permissions policies, COOP/CORP.
+  Scripts may only load from this site and cdn.jsdelivr.net (HLS player);
+  API calls go to apis.obedtech.co.ke. Images/media/HLS segments use
+  `https:` because the API returns third-party CDN hosts that vary.
+- Paste/batch/download/watch links are validated: only http(s), upgraded
+  to https; `javascript:`/`data:` style links are rejected.
+- API/user text is rendered with textContent/DOM APIs, not innerHTML.
+- No accounts/passwords and no cookies in this site's code; favorites and
+  history stay in browser local storage (see `/privacy`).
 
 ## API used
 Base: https://apis.obedtech.co.ke/api/v1/xnxx

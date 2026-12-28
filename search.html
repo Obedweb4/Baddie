@@ -23,10 +23,11 @@
     <div class="big">18+</div>
     <h1>Adults only</h1>
     <p class="muted">This website contains adult content. By entering you confirm you are 18 years or older and it is legal to view adult content where you live.</p>
-    <div class="row" style="justify-content:center">
+    <div class="row center-row">
       <button class="btn" id="enterBtn" type="button">I am 18+ — Enter</button>
-      <button class="btn ghost" type="button" onclick="location.href='https://www.google.com'">Exit</button>
+      <button class="btn ghost" type="button" id="exitBtn">Exit</button>
     </div>
+    <p class="muted gate-note">Your age confirmation is remembered only for this browser session. Favorites and history stay in your browser storage — see <a href="/privacy">Privacy</a>.</p>
   </div>
 </div>
 
@@ -84,6 +85,10 @@
       <a href="/favorites">★ Favorites</a>
       <a href="/history">History</a>
       <a href="/batch">Batch download</a>
+      <a href="/about">About</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/dmca">DMCA / Report</a>
   </nav>
   <div class="sharebar" aria-label="Share">
           <span class="sharelabel">Share Baddie</span>
@@ -93,7 +98,7 @@
           <button class="sharebtn" type="button" data-share-scope="page" data-share="x"><span class="dot">X</span>X</button>
           <button class="sharebtn" type="button" data-share-scope="page" data-share="telegram"><span class="dot">TG</span>Telegram</button>
         </div>
-  <p>Baddie · Adults only (18+) · Powered by <a href="https://apis.obedtech.co.ke">Obed Tech API</a></p>
+  <p>Baddie · Adults only (18+) · Powered by <a href="https://apis.obedtech.co.ke" target="_blank" rel="noopener noreferrer">Obed Tech API</a></p>
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/assets/app.js" defer></script>

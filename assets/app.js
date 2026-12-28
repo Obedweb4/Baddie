@@ -14,6 +14,17 @@ let historyList = store.get("ox_history", []);
 
 function toast(msg) { const t = $("toast"); if (!t) return; t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 3200); }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+// Only http(s) URLs may reach href/src/download/share sinks; http is upgraded
+// to https. javascript:, data:, blob: and friends are rejected (the player's
+// own HLS blob handling is internal to hls.js and never comes from user input).
+function safeHttpUrl(value) {
+  try {
+    const u = new URL(String(value || "").trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.protocol = "https:";
+    return u.toString();
+  } catch { return null; }
+}
 function canonicalUrl() { return location.origin + location.pathname + location.search; }
 function updateMeta(title, description) {
   if (title) document.title = title;
@@ -28,9 +39,9 @@ function updateMeta(title, description) {
 }
 function watchUrl(video) {
   const p = new URLSearchParams();
-  p.set("src", video.video_link || "");
+  p.set("src", safeHttpUrl(video.video_link) || "");
   if (video.title) p.set("title", video.title);
-  if (video.thumbnail) p.set("thumb", video.thumbnail);
+  const thumb = safeHttpUrl(video.thumbnail); if (thumb) p.set("thumb", thumb);
   if (video.duration) p.set("duration", video.duration);
   if (video.views) p.set("views", video.views);
   return "/watch?" + p.toString();
@@ -72,6 +83,8 @@ async function api(path, body) {
   return data.result;
 }
 function saveFile(url, title) {
+  url = safeHttpUrl(url);
+  if (!url) { toast("That download link is not a valid https link"); return; }
   const name = (title || "video").replace(/[^\w\- ]+/g, "").trim().slice(0, 80) || "video";
   const a = document.createElement("a");
   a.href = `${API}/file?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name + ".mp4")}`;
@@ -102,29 +115,52 @@ function toggleFav(video) {
 function card(video) {
   const el = document.createElement("article"); el.className = "card";
   const href = watchUrl(video);
-  el.innerHTML = `
-    <a class="thumb" href="${esc(href)}" aria-label="Watch ${esc(video.title || "video")}"><img loading="lazy" src="${esc(video.thumbnail || "")}" alt="">${video.duration ? `<span class="badge">${esc(video.duration)}</span>` : ""}</a>
-    <div class="body">
-      <div class="title"><a href="${esc(href)}">${esc(video.title || "Untitled")}</a></div>
-      <div class="meta">${video.views ? esc(video.views) + " views" : ""}</div>
-      <div class="actions">
-        <a class="btn watch" href="${esc(href)}">▶ Watch</a>
-        <button class="btn ghost dl" type="button">Download</button>
-        <button class="iconbtn fav ${isFav(video.video_link) ? "on" : ""}" type="button" title="Favorite" aria-label="Toggle favorite">★</button>
-      </div>
-    </div>`;
-  el.querySelector(".dl").onclick = (e) => downloadVideo(video, e.currentTarget);
-  el.querySelector(".fav").onclick = (e) => { toggleFav(video); e.currentTarget.classList.toggle("on", isFav(video.video_link)); };
+  const thumbUrl = safeHttpUrl(video.thumbnail);
+  const thumb = document.createElement("a");
+  thumb.className = "thumb"; thumb.href = href;
+  thumb.setAttribute("aria-label", "Watch " + (video.title || "video"));
+  if (thumbUrl) {
+    const img = document.createElement("img");
+    img.loading = "lazy"; img.src = thumbUrl; img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    thumb.appendChild(img);
+  }
+  if (video.duration) {
+    const badge = document.createElement("span");
+    badge.className = "badge"; badge.textContent = video.duration;
+    thumb.appendChild(badge);
+  }
+  const body = document.createElement("div"); body.className = "body";
+  const title = document.createElement("div"); title.className = "title";
+  const titleLink = document.createElement("a");
+  titleLink.href = href; titleLink.textContent = video.title || "Untitled";
+  title.appendChild(titleLink);
+  const meta = document.createElement("div"); meta.className = "meta";
+  meta.textContent = video.views ? video.views + " views" : "";
+  const actions = document.createElement("div"); actions.className = "actions";
+  const watchBtn = document.createElement("a");
+  watchBtn.className = "btn watch"; watchBtn.href = href; watchBtn.textContent = "▶ Watch";
+  const dlBtn = document.createElement("button");
+  dlBtn.className = "btn ghost dl"; dlBtn.type = "button"; dlBtn.textContent = "Download";
+  dlBtn.onclick = (e) => downloadVideo(video, e.currentTarget);
+  const favBtn = document.createElement("button");
+  favBtn.className = "iconbtn fav" + (isFav(video.video_link) ? " on" : "");
+  favBtn.type = "button"; favBtn.title = "Favorite"; favBtn.setAttribute("aria-label", "Toggle favorite");
+  favBtn.textContent = "★";
+  favBtn.onclick = (e) => { toggleFav(video); e.currentTarget.classList.toggle("on", isFav(video.video_link)); };
+  actions.append(watchBtn, dlBtn, favBtn);
+  body.append(title, meta, actions);
+  el.append(thumb, body);
   return el;
 }
 function renderList(videos, append = false) {
   const grid = $("grid"); if (!grid) return;
-  if (!append) grid.innerHTML = "";
+  if (!append) grid.textContent = "";
   videos.forEach(v => grid.appendChild(card(v)));
   const empty = $("emptyMsg");
   if (empty) empty.classList.toggle("hidden", grid.children.length > 0);
 }
-function skeletons() { const g = $("grid"); if (g) g.innerHTML = Array.from({ length: 12 }, () => '<div class="skel"></div>').join(""); }
+function skeletons() { const g = $("grid"); if (!g) return; g.textContent = ""; for (let i = 0; i < 12; i++) { const d = document.createElement("div"); d.className = "skel"; g.appendChild(d); } }
 
 async function browse(append = false) {
   if (PAGE === "favorites") { renderList(favorites); const m = $("resultsMeta"); if (m) m.textContent = favorites.length ? `${favorites.length} saved` : ""; return; }
@@ -143,13 +179,13 @@ async function browse(append = false) {
     if ($("resultsTitle")) $("resultsTitle").textContent = title;
     if (PAGE === "search") {
       updateMeta(`${title} — Baddie (18+)`, `Shareable Baddie results for ${state.query}. Adults only.`);
-      const h = $("searchHeading"); if (h) h.innerHTML = `${esc(title.split(":")[0])} <span>${esc(state.query)}</span>`;
+      const h = $("searchHeading"); if (h) { h.textContent = title.split(":")[0] + " "; const sp = document.createElement("span"); sp.textContent = state.query; h.appendChild(sp); }
     }
     if ($("resultsMeta")) $("resultsMeta").textContent = result.count ? `${result.count} videos` : "";
     if ($("pageLabel")) $("pageLabel").textContent = "Page " + state.page;
     if ($("prevBtn")) $("prevBtn").disabled = state.page <= 1;
   } catch (e) {
-    $("grid").innerHTML = "";
+    $("grid").textContent = "";
     const empty = $("emptyMsg");
     if (empty) { empty.textContent = e.message; empty.classList.remove("hidden"); }
   }
@@ -160,7 +196,7 @@ async function watch(video) {
   if ($("playerTitle")) $("playerTitle").textContent = video.title || "Watch on Baddie";
   if ($("playerMeta")) $("playerMeta").textContent = [video.duration, video.views ? video.views + " views" : ""].filter(Boolean).join(" · ");
   if ($("playerStatus")) $("playerStatus").textContent = "Loading stream…";
-  if ($("player")) $("player").poster = video.thumbnail || "";
+  if ($("player")) $("player").poster = safeHttpUrl(video.thumbnail) || "";
   updateMeta(`${video.title || "Watch"} — Baddie (18+)`, "Watch and download this video on Baddie. Adults only.");
   syncFavButton();
   historyList = [video, ...historyList.filter(h => h.video_link !== video.video_link)].slice(0, 60);
@@ -181,18 +217,20 @@ async function watch(video) {
     if ($("playerStatus")) $("playerStatus").textContent = "";
     loadRelated(video);
   } catch (e) {
-    if ($("playerStatus")) $("playerStatus").innerHTML = `<span class="error">${esc(e.message)}</span>`;
+    if ($("playerStatus")) { $("playerStatus").textContent = e.message; $("playerStatus").classList.add("error"); }
   }
 }
 function playCurrent() {
   const v = $("player"), f = state.files; if (!v || !f) return;
   if (state.hls) { state.hls.destroy(); state.hls = null; }
-  const mp4 = state.quality === "high" ? (f.video_high || f.video_low) : (f.video_low || f.video_high);
-  if (f.hls && window.Hls && Hls.isSupported()) {
-    state.hls = new Hls(); state.hls.loadSource(f.hls); state.hls.attachMedia(v);
+  const mp4 = safeHttpUrl(state.quality === "high" ? (f.video_high || f.video_low) : (f.video_low || f.video_high));
+  const hlsUrl = safeHttpUrl(f.hls);
+  if (!mp4 && !hlsUrl) { if ($("playerStatus")) $("playerStatus").textContent = "No playable https stream was returned."; return; }
+  if (hlsUrl && window.Hls && Hls.isSupported()) {
+    state.hls = new Hls(); state.hls.loadSource(hlsUrl); state.hls.attachMedia(v);
     state.hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { v.src = mp4; v.play().catch(() => {}); } });
-  } else if (f.hls && v.canPlayType("application/vnd.apple.mpegurl")) {
-    v.src = f.hls;
+  } else if (hlsUrl && v.canPlayType("application/vnd.apple.mpegurl")) {
+    v.src = hlsUrl;
   } else {
     v.src = mp4;
   }
@@ -201,12 +239,12 @@ function playCurrent() {
 }
 async function loadRelated(video) {
   const grid = $("relatedGrid"); if (!grid) return;
-  grid.innerHTML = "";
+  grid.textContent = "";
   try {
     const result = await api("/related", { video_link: video.video_link, page: 1 });
     (result.results || []).slice(0, 12).forEach(v => grid.appendChild(card(v)));
-    if (!grid.children.length) grid.innerHTML = '<p class="muted">No related videos.</p>';
-  } catch { grid.innerHTML = '<p class="muted">No related videos.</p>'; }
+    if (!grid.children.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No related videos."; grid.appendChild(p); }
+  } catch { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No related videos."; grid.appendChild(p); }
 }
 
 // Share canonical Baddie page/video URLs (never the source-site link)
@@ -261,10 +299,10 @@ function initPageData() {
   buildChips();
   if (PAGE === "home" || PAGE === "search" || PAGE === "favorites" || PAGE === "history") browse();
   if (PAGE === "watch") {
-    const src = params.get("src") || params.get("v") || params.get("link") || params.get("video_link") || "";
+    const src = safeHttpUrl(params.get("src") || params.get("v") || params.get("link") || params.get("video_link") || "") || "";
     if (!src) {
       if ($("playerTitle")) $("playerTitle").textContent = "No video selected";
-      if ($("playerStatus")) $("playerStatus").innerHTML = 'Open a video from <a href="/">Discover</a> or paste a link above.';
+      if ($("playerStatus")) { $("playerStatus").textContent = "Open a video from Discover or paste a link above. "; const a = document.createElement("a"); a.href = "/"; a.textContent = "Go to Discover"; $("playerStatus").appendChild(a); }
       return;
     }
     watch({
@@ -290,8 +328,11 @@ if ($("searchForm")) $("searchForm").onsubmit = (e) => {
 };
 if ($("pasteBtn")) $("pasteBtn").onclick = () => {
   const link = prompt("Paste a video link:"); if (!link) return;
-  location.href = watchUrl({ title: "Pasted video", video_link: link.trim() });
+  const safe = safeHttpUrl(link);
+  if (!safe) { toast("Paste a valid https video link"); return; }
+  location.href = watchUrl({ title: "Pasted video", video_link: safe });
 };
+if ($("exitBtn")) $("exitBtn").onclick = () => { location.href = "https://www.google.com"; };
 document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => doShare(b.dataset.shareScope || "page", b.dataset.share));
 if ($("sharePageBtn")) $("sharePageBtn").onclick = () => doShare("page", "native");
 
@@ -324,21 +365,26 @@ if ($("closePlayer")) $("closePlayer").onclick = () => {
 
 // Batch page
 if ($("batchBtn")) $("batchBtn").onclick = async () => {
-  const links = $("batchInput").value.split(/\s+/).map(s => s.trim()).filter(Boolean).slice(0, 10);
-  if (!links.length) return toast("Paste at least one link");
+  const rawLinks = $("batchInput").value.split(/\s+/).map(s => s.trim()).filter(Boolean).slice(0, 10);
+  const links = rawLinks.map(safeHttpUrl).filter(Boolean);
+  if (!links.length) return toast("Paste at least one valid https link");
+  if (links.length < rawLinks.length) toast((rawLinks.length - links.length) + " invalid link(s) skipped");
   const btn = $("batchBtn"); btn.disabled = true; btn.textContent = "Fetching…";
   try {
     const result = await api("/batch-download", { video_links: links });
-    const box = $("batchResults"); box.innerHTML = "";
+    const box = $("batchResults"); box.textContent = "";
     (result.results || []).forEach((file, i) => {
       const row = document.createElement("div"); row.className = "row";
-      row.innerHTML = `<span style="flex:1;min-width:200px">${esc(file.title || ("Video " + (i + 1)))}</span>`;
+      const label = document.createElement("span");
+      label.className = "batch-title";
+      label.textContent = file.title || ("Video " + (i + 1));
+      row.appendChild(label);
       if (file.video_high) { const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = "Download HD"; b.onclick = () => saveFile(file.video_high, file.title); row.appendChild(b); }
       if (file.video_low) { const b = document.createElement("button"); b.className = "btn ghost"; b.type = "button"; b.textContent = "Download SD"; b.onclick = () => saveFile(file.video_low, file.title); row.appendChild(b); }
       box.appendChild(row);
     });
     if (result.failed) toast(result.failed + " link(s) failed");
-    if (!(result.results || []).length) box.innerHTML = '<p class="muted">No downloads came back. Check the links.</p>';
+    if (!(result.results || []).length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No downloads came back. Check the links."; box.appendChild(p); }
   } catch (e) { toast(e.message); }
   finally { btn.disabled = false; btn.textContent = "Get download links"; }
 };
