@@ -24,6 +24,9 @@ Shared styling/logic lives in `assets/app.css` and `assets/app.js`.
 - 18+ age gate on every page (remembered for the browser session)
 - Search videos, browse categories, search actors
 - Stream in the built-in player (HLS with MP4 fallback), HD/SD quality switch
+  that keeps your place, custom controls (seek/volume/speed/fullscreen/PiP/
+  theater), keyboard + double-tap seek, resume-where-you-left-off, and
+  buffering/error recovery with retry
 - Download HD / SD in the same tab (no new tab)
 - Related videos under the player
 - Video details, paste-a-link watch/download

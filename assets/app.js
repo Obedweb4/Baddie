@@ -3,7 +3,7 @@ const API = "https://apis.obedtech.co.ke/api/v1/xnxx";
 const $ = (id) => document.getElementById(id);
 const PAGE = document.body.dataset.page || "home";
 const params = new URLSearchParams(location.search);
-const state = { mode: "search", query: "popular", page: 1, current: null, files: null, quality: "high", hls: null, started: false };
+const state = { mode: "search", query: "popular", page: 1, current: null, files: null, quality: "high", hls: null, started: false, related: [] };
 const CATEGORIES = ["milf","amateur","anal","bbw","blonde","brunette","ebony","hardcore","lesbian","massage","mature","pov","public","solo","threesome","webcam"];
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -211,7 +211,7 @@ async function browse(append = false) {
 }
 
 async function watch(video) {
-  state.current = video;
+  state.current = video; state.related = []; player.resumeApplied = false; player.sourceKind = null;
   if ($("playerTitle")) $("playerTitle").textContent = video.title || "Watch on Baddie";
   if ($("playerMeta")) $("playerMeta").textContent = [video.duration, video.views ? video.views + " views" : ""].filter(Boolean).join(" · ");
   if ($("playerStatus")) $("playerStatus").textContent = "Loading stream…";
@@ -237,31 +237,354 @@ async function watch(video) {
     loadRelated(video);
   } catch (e) {
     if ($("playerStatus")) { $("playerStatus").textContent = e.message; $("playerStatus").classList.add("error"); }
+    showPlayerError(e.message);
   }
 }
-function playCurrent() {
+// ---------- Premium player ----------
+const player = {
+  scrubbing: false, hideTimer: null, lastSave: 0, netRetries: 0, mediaRetries: 0,
+  stallTimer: null, stallRecoveries: 0, pendingStart: null, pendingAutoplay: true,
+  sourceKind: null, clickTimer: null, lastPointer: "mouse", resumeApplied: false
+};
+function fmtTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return (h ? h + ":" : "") + mm + ":" + String(s).padStart(2, "0");
+}
+function clampTime(t, dur) { return Math.max(0, Number.isFinite(dur) && dur > 0 ? Math.min(t, dur) : t); }
+function resumeMap() { const m = store.get("ox_resume", {}); return (m && typeof m === "object") ? m : {}; }
+function savedResume() {
+  if (!state.current) return 0;
+  const entry = resumeMap()[state.current.video_link];
+  const t = entry && Number(entry.t);
+  return Number.isFinite(t) && t >= 10 ? t : 0;
+}
+function saveResume(force = false) {
+  const v = $("player"); if (!v || !state.current || !Number.isFinite(v.duration) || !v.duration) return;
+  const now = Date.now();
+  if (!force && now - player.lastSave < 5000) return;
+  player.lastSave = now;
+  const map = resumeMap(), key = state.current.video_link;
+  if (v.currentTime < 10 || v.duration - v.currentTime < 15 || v.currentTime / v.duration > 0.95) delete map[key];
+  else map[key] = { t: Math.floor(v.currentTime), d: Math.floor(v.duration), at: now };
+  const keys = Object.keys(map).sort((a, b) => (map[b].at || 0) - (map[a].at || 0));
+  keys.slice(60).forEach(k => delete map[k]);
+  try { store.set("ox_resume", map); } catch { /* storage full/blocked: playback continues */ }
+}
+function clearResume() {
+  if (!state.current) return;
+  const map = resumeMap(); delete map[state.current.video_link];
+  try { store.set("ox_resume", map); } catch { /* ignore */ }
+}
+function showSpinner(on) { const el = $("playerSpinner"); if (el) el.classList.toggle("hidden", !on); }
+function showPlayerError(message) {
+  showSpinner(false);
+  const box = $("playerError"); if (!box) return;
+  if ($("playerErrorText")) $("playerErrorText").textContent = message || "The stream could not be loaded. Check your connection, then retry or switch quality.";
+  box.classList.remove("hidden");
+  showControls(true);
+}
+function hidePlayerError() { const box = $("playerError"); if (box) box.classList.add("hidden"); }
+function syncQualityUi() {
+  const label = state.quality === "high" ? "HD" : "SD";
+  if ($("qualityBtn")) $("qualityBtn").textContent = "Quality: " + label;
+  if ($("qualityTag")) $("qualityTag").textContent = label;
+}
+function syncPlayUi() {
+  const v = $("player"); if (!v) return;
+  const playing = !v.paused && !v.ended;
+  if ($("playBtn")) { $("playBtn").textContent = playing ? "⏸" : "▶"; $("playBtn").setAttribute("aria-label", playing ? "Pause" : "Play"); }
+  const center = $("centerPlay");
+  if (center) { center.classList.toggle("hidden", playing); center.textContent = v.ended ? "↺" : "▶"; center.setAttribute("aria-label", v.ended ? "Replay video" : "Play video"); }
+  const stage = $("playerStage"); if (stage) stage.classList.toggle("playing", playing);
+}
+function showControls(sticky = false) {
+  const stage = $("playerStage"); if (!stage) return;
+  stage.classList.add("show-controls");
+  clearTimeout(player.hideTimer);
+  const v = $("player");
+  if (!sticky && v && !v.paused && !v.ended) {
+    player.hideTimer = setTimeout(() => {
+      const controls = $("playerControls");
+      if (controls && controls.contains(document.activeElement)) return;
+      stage.classList.remove("show-controls");
+    }, 2800);
+  }
+}
+function updateSeekUi() {
+  const v = $("player"), bar = $("seekBar"); if (!v || !bar) return;
+  const dur = Number.isFinite(v.duration) ? v.duration : 0;
+  const cur = player.scrubbing ? (Number(bar.value) / 1000) * dur : v.currentTime;
+  if (!player.scrubbing) bar.value = dur ? String(Math.round((v.currentTime / dur) * 1000)) : "0";
+  let buffered = 0;
+  try { if (v.buffered.length) buffered = v.buffered.end(v.buffered.length - 1); } catch { buffered = 0; }
+  bar.style.setProperty("--played", (dur ? (cur / dur) * 100 : 0) + "%");
+  bar.style.setProperty("--buffered", (dur ? (buffered / dur) * 100 : 0) + "%");
+  bar.setAttribute("aria-valuemax", String(Math.floor(dur)));
+  bar.setAttribute("aria-valuenow", String(Math.floor(cur)));
+  bar.setAttribute("aria-valuetext", fmtTime(cur) + " of " + fmtTime(dur));
+  if ($("timeCurrent")) $("timeCurrent").textContent = fmtTime(cur);
+  if ($("timeDuration")) $("timeDuration").textContent = fmtTime(dur);
+}
+function seekBy(delta) {
+  const v = $("player"); if (!v || !Number.isFinite(v.duration)) return;
+  v.currentTime = clampTime(v.currentTime + delta, v.duration);
+  flashSeek(delta);
+  updateSeekUi(); showControls();
+}
+function flashSeek(delta) {
+  const el = $("seekFlash"); if (!el) return;
+  el.textContent = (delta > 0 ? "⏩ +" : "⏪ ") + delta + "s";
+  el.className = "seekflash " + (delta > 0 ? "right" : "left");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.add("hidden"), 650);
+}
+function togglePlay() {
+  const v = $("player"); if (!v) return;
+  hidePlayerError();
+  const end = $("endScreen"); if (end) end.classList.add("hidden");
+  if (v.ended) v.currentTime = 0;
+  if (v.paused) v.play().catch(() => showControls(true)); else v.pause();
+  showControls();
+}
+function applyHlsQuality() {
+  const hls = state.hls;
+  if (!hls || !hls.levels || hls.levels.length < 2) return false;
+  const heights = hls.levels.map((l, i) => ({ i, h: l.height || 0 })).sort((a, b) => a.h - b.h);
+  let pick;
+  if (state.quality === "high") pick = heights[heights.length - 1].i;
+  else { const sd = heights.filter(x => x.h && x.h <= 480); pick = (sd.length ? sd[sd.length - 1] : heights[0]).i; }
+  hls.currentLevel = pick;
+  return true;
+}
+function fallbackToMp4(reason) {
+  const v = $("player"), f = state.files; if (!v || !f) return false;
+  const mp4 = safeHttpUrl(state.quality === "high" ? (f.video_high || f.video_low) : (f.video_low || f.video_high));
+  if (!mp4 || player.sourceKind === "mp4") return false;
+  const at = v.currentTime || player.pendingStart || 0, wasPlaying = !v.paused;
+  if (state.hls) { try { state.hls.destroy(); } catch { /* already gone */ } state.hls = null; }
+  player.sourceKind = "mp4"; player.pendingStart = at; player.pendingAutoplay = wasPlaying;
+  v.src = mp4; v.load();
+  if ($("playerStatus")) $("playerStatus").textContent = reason || "Switched to MP4 fallback.";
+  return true;
+}
+function playCurrent(opts = {}) {
   const v = $("player"), f = state.files; if (!v || !f) return;
-  if (state.hls) { state.hls.destroy(); state.hls = null; }
+  hidePlayerError();
+  const end = $("endScreen"); if (end) end.classList.add("hidden");
+  player.pendingStart = opts.startAt != null ? opts.startAt : (player.resumeApplied ? null : savedResume() || null);
+  player.pendingAutoplay = opts.autoplay !== false;
+  player.netRetries = 0; player.mediaRetries = 0; player.stallRecoveries = 0;
+  if (state.hls) { try { state.hls.destroy(); } catch { /* already gone */ } state.hls = null; }
   const mp4 = safeHttpUrl(state.quality === "high" ? (f.video_high || f.video_low) : (f.video_low || f.video_high));
   const hlsUrl = safeHttpUrl(f.hls);
-  if (!mp4 && !hlsUrl) { if ($("playerStatus")) $("playerStatus").textContent = "No playable https stream was returned."; return; }
+  if (!mp4 && !hlsUrl) { showPlayerError("No playable https stream was returned for this video."); return; }
+  showSpinner(true); syncQualityUi();
   if (hlsUrl && window.Hls && Hls.isSupported()) {
-    state.hls = new Hls(); state.hls.loadSource(hlsUrl); state.hls.attachMedia(v);
-    state.hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { v.src = mp4; v.play().catch(() => {}); } });
+    player.sourceKind = "hls";
+    state.hls = new Hls({
+      capLevelToPlayerSize: true, maxBufferLength: 30, backBufferLength: 30,
+      maxMaxBufferLength: 60, startLevel: -1, enableWorker: true,
+      manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4
+    });
+    state.hls.loadSource(hlsUrl); state.hls.attachMedia(v);
+    state.hls.on(Hls.Events.MANIFEST_PARSED, () => applyHlsQuality());
+    state.hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && player.netRetries < 3) {
+        player.netRetries++; showSpinner(true);
+        if ($("playerStatus")) $("playerStatus").textContent = "Connection hiccup — retrying stream (" + player.netRetries + "/3)…";
+        try { state.hls.startLoad(); return; } catch { /* fall through */ }
+      }
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && player.mediaRetries < 2) {
+        player.mediaRetries++; showSpinner(true);
+        try { state.hls.recoverMediaError(); return; } catch { /* fall through */ }
+      }
+      if (!fallbackToMp4("HLS stream failed — switched to MP4 fallback.")) {
+        showPlayerError("The stream failed to load. Retry, or switch quality and try again.");
+      }
+    });
   } else if (hlsUrl && v.canPlayType("application/vnd.apple.mpegurl")) {
-    v.src = hlsUrl;
+    player.sourceKind = "native-hls"; v.src = hlsUrl; v.load();
   } else {
-    v.src = mp4;
+    player.sourceKind = "mp4"; v.src = mp4; v.load();
   }
-  v.play().catch(() => {});
-  if ($("qualityBtn")) $("qualityBtn").textContent = "Quality: " + (state.quality === "high" ? "HD" : "SD");
+  if (player.pendingAutoplay) v.play().catch(() => { showSpinner(false); showControls(true); });
+  syncPlayUi(); showControls();
+}
+function switchQuality() {
+  const v = $("player"); if (!v) return;
+  state.quality = state.quality === "high" ? "low" : "high";
+  syncQualityUi(); hidePlayerError();
+  if (player.sourceKind === "hls" && applyHlsQuality()) {
+    showSpinner(true);
+    toast("Quality: " + (state.quality === "high" ? "HD" : "SD"));
+    setTimeout(() => { if (!v.seeking) showSpinner(false); }, 1200);
+    return;
+  }
+  toast("Switching to " + (state.quality === "high" ? "HD" : "SD") + "…");
+  playCurrent({ startAt: v.currentTime || 0, autoplay: !v.paused && !v.ended });
+}
+function goNext() {
+  const next = (state.related || [])[0];
+  if (next) location.href = watchUrl(next);
+  else toast("No related video yet");
+}
+function initPlayerControls() {
+  const v = $("player"), stage = $("playerStage");
+  if (!v || !stage || stage.dataset.ready) return;
+  stage.dataset.ready = "1";
+  v.removeAttribute("controls");
+  if (store.get("ox_theater", false)) { stage.closest(".playerwrap")?.classList.add("theater"); $("theaterBtn")?.setAttribute("aria-pressed", "true"); }
+  const pipBtn = $("pipBtn");
+  if (pipBtn && (!document.pictureInPictureEnabled || v.disablePictureInPicture)) pipBtn.classList.add("hidden");
+
+  if ($("playBtn")) $("playBtn").onclick = togglePlay;
+  if ($("centerPlay")) $("centerPlay").onclick = (e) => { e.stopPropagation(); togglePlay(); };
+  if ($("backBtn")) $("backBtn").onclick = () => seekBy(-10);
+  if ($("fwdBtn")) $("fwdBtn").onclick = () => seekBy(10);
+  if ($("nextBtn2")) $("nextBtn2").onclick = goNext;
+  if ($("endNextBtn")) $("endNextBtn").onclick = goNext;
+  if ($("replayBtn")) $("replayBtn").onclick = () => { $("endScreen")?.classList.add("hidden"); v.currentTime = 0; v.play().catch(() => {}); };
+  if ($("moreBtn2")) $("moreBtn2").onclick = () => { $("endScreen")?.classList.add("hidden"); $("relatedGrid")?.scrollIntoView({ behavior: "smooth" }); };
+  if ($("retryBtn")) $("retryBtn").onclick = () => playCurrent({ startAt: v.currentTime || savedResume() || 0, autoplay: true });
+  if ($("errorQualityBtn")) $("errorQualityBtn").onclick = () => { hidePlayerError(); switchQuality(); };
+  if ($("restartBtn")) $("restartBtn").onclick = () => { clearResume(); v.currentTime = 0; $("resumeBar")?.classList.add("hidden"); v.play().catch(() => {}); };
+  if ($("resumeDismiss")) $("resumeDismiss").onclick = () => $("resumeBar")?.classList.add("hidden");
+  if ($("speedSelect")) $("speedSelect").onchange = (e) => { v.playbackRate = Number(e.target.value) || 1; toast("Speed " + e.target.value + "×"); };
+  if ($("muteBtn")) $("muteBtn").onclick = () => { v.muted = !v.muted; syncVolumeUi(); };
+  if ($("volumeBar")) $("volumeBar").oninput = (e) => { v.volume = Number(e.target.value); v.muted = v.volume === 0; syncVolumeUi(); };
+  function syncVolumeUi() {
+    if ($("volumeBar")) $("volumeBar").value = String(v.muted ? 0 : v.volume);
+    if ($("muteBtn")) { $("muteBtn").textContent = v.muted || v.volume === 0 ? "🔇" : v.volume < 0.5 ? "🔉" : "🔊"; $("muteBtn").setAttribute("aria-label", v.muted ? "Unmute" : "Mute"); }
+  }
+  if ($("fullscreenBtn")) $("fullscreenBtn").onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (stage.requestFullscreen) await stage.requestFullscreen();
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+    } catch { toast("Fullscreen is not available here"); }
+  };
+  if (pipBtn) pipBtn.onclick = async () => {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await v.requestPictureInPicture();
+    } catch { toast("Picture in picture is not available for this stream"); }
+  };
+  if ($("theaterBtn")) $("theaterBtn").onclick = () => {
+    const wrap = stage.closest(".playerwrap"); if (!wrap) return;
+    const on = wrap.classList.toggle("theater");
+    $("theaterBtn").setAttribute("aria-pressed", String(on));
+    try { store.set("ox_theater", on); } catch { /* ignore */ }
+    stage.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const bar = $("seekBar");
+  if (bar) {
+    bar.addEventListener("pointerdown", () => { player.scrubbing = true; showControls(true); });
+    bar.addEventListener("input", () => { player.scrubbing = true; updateSeekUi(); });
+    bar.addEventListener("change", () => {
+      if (Number.isFinite(v.duration) && v.duration) v.currentTime = (Number(bar.value) / 1000) * v.duration;
+      player.scrubbing = false; updateSeekUi(); showControls();
+    });
+    bar.addEventListener("pointerup", () => { setTimeout(() => { player.scrubbing = false; }, 0); });
+  }
+
+  stage.addEventListener("pointermove", () => showControls());
+  stage.addEventListener("pointerdown", (e) => { player.lastPointer = e.pointerType || "mouse"; });
+  v.addEventListener("click", (e) => {
+    const rect = v.getBoundingClientRect(), x = (e.clientX - rect.left) / rect.width;
+    if (e.detail === 2) { clearTimeout(player.clickTimer); seekBy(x < 0.5 ? -10 : 10); return; }
+    clearTimeout(player.clickTimer);
+    player.clickTimer = setTimeout(() => {
+      if (player.lastPointer === "touch") {
+        if (stage.classList.contains("show-controls") && !v.paused) stage.classList.remove("show-controls");
+        else showControls();
+      } else togglePlay();
+    }, 260);
+  });
+  v.addEventListener("dblclick", (e) => e.preventDefault());
+
+  v.addEventListener("loadedmetadata", () => {
+    if ($("speedSelect")) v.playbackRate = Number($("speedSelect").value) || 1;
+    updateSeekUi();
+    if (player.pendingStart && Number.isFinite(v.duration) && player.pendingStart < v.duration - 5) {
+      const at = player.pendingStart;
+      v.currentTime = at;
+      if (!player.resumeApplied && at >= 10 && savedResume()) {
+        if ($("resumeText")) $("resumeText").textContent = "Resumed at " + fmtTime(at);
+        $("resumeBar")?.classList.remove("hidden");
+        setTimeout(() => $("resumeBar")?.classList.add("hidden"), 8000);
+      }
+      player.resumeApplied = true;
+    }
+    player.pendingStart = null;
+    if (player.pendingAutoplay) v.play().catch(() => showControls(true));
+  });
+  v.addEventListener("timeupdate", () => { updateSeekUi(); saveResume(); });
+  v.addEventListener("progress", updateSeekUi);
+  v.addEventListener("durationchange", updateSeekUi);
+  v.addEventListener("play", () => { syncPlayUi(); showControls(); });
+  v.addEventListener("pause", () => { syncPlayUi(); showControls(true); saveResume(true); });
+  v.addEventListener("playing", () => { showSpinner(false); hidePlayerError(); if ($("playerStatus")) $("playerStatus").textContent = ""; syncPlayUi(); });
+  v.addEventListener("waiting", () => { showSpinner(true); armStallRecovery(); });
+  v.addEventListener("stalled", () => { showSpinner(true); armStallRecovery(); });
+  v.addEventListener("canplay", () => showSpinner(false));
+  v.addEventListener("seeking", () => showSpinner(true));
+  v.addEventListener("seeked", () => { showSpinner(false); updateSeekUi(); saveResume(true); });
+  v.addEventListener("volumechange", syncVolumeUi);
+  v.addEventListener("ended", () => {
+    clearResume(); syncPlayUi(); showSpinner(false); showControls(true);
+    $("endScreen")?.classList.remove("hidden");
+    if ($("endNextBtn")) $("endNextBtn").disabled = !(state.related || []).length;
+  });
+  v.addEventListener("error", () => {
+    if (!v.getAttribute("src") && player.sourceKind === "hls") return;
+    if (!fallbackToMp4("Stream error — switched to MP4 fallback.")) {
+      showPlayerError("This stream could not be played. Retry, or switch quality and try again.");
+    }
+  });
+  function armStallRecovery() {
+    clearTimeout(player.stallTimer);
+    player.stallTimer = setTimeout(() => {
+      if (v.paused || v.ended || v.readyState >= 3) { showSpinner(false); return; }
+      if (player.stallRecoveries >= 2) { showPlayerError("Playback keeps stalling. Retry, or switch to SD for a lighter stream."); return; }
+      player.stallRecoveries++;
+      if ($("playerStatus")) $("playerStatus").textContent = "Buffering is slow — recovering stream…";
+      if (state.hls) { try { state.hls.startLoad(); } catch { /* retry below */ } }
+      else if (Number.isFinite(v.duration)) { const at = v.currentTime; v.load(); player.pendingStart = at; player.pendingAutoplay = true; }
+    }, 12000);
+  }
+  document.addEventListener("keydown", (e) => {
+    if (PAGE !== "watch" || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    const k = e.key.toLowerCase();
+    if (k === " " || k === "k") { e.preventDefault(); togglePlay(); }
+    else if (k === "arrowright") { e.preventDefault(); seekBy(10); }
+    else if (k === "arrowleft") { e.preventDefault(); seekBy(-10); }
+    else if (k === "arrowup") { e.preventDefault(); v.volume = Math.min(1, v.volume + 0.1); v.muted = false; }
+    else if (k === "arrowdown") { e.preventDefault(); v.volume = Math.max(0, v.volume - 0.1); }
+    else if (k === "m") { v.muted = !v.muted; }
+    else if (k === "f") { $("fullscreenBtn")?.click(); }
+    else if (k === "p") { pipBtn?.click(); }
+  });
+  window.addEventListener("pagehide", () => {
+    saveResume(true);
+    if (state.hls) { try { state.hls.destroy(); } catch { /* already gone */ } state.hls = null; }
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveResume(true); });
+  syncPlayUi(); syncVolumeUi(); syncQualityUi(); updateSeekUi(); showControls(true);
 }
 async function loadRelated(video) {
   const grid = $("relatedGrid"); if (!grid) return;
   grid.textContent = "";
   try {
     const result = await api("/related", { video_link: video.video_link, page: 1 });
-    (result.results || []).slice(0, 12).forEach(v => grid.appendChild(card(v)));
+    state.related = (result.results || []).slice(0, 12);
+    if ($("nextBtn2")) $("nextBtn2").disabled = !state.related.length;
+    state.related.forEach(v => grid.appendChild(card(v)));
     if (!grid.children.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No related videos."; grid.appendChild(p); }
   } catch { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No related videos."; grid.appendChild(p); }
 }
@@ -355,6 +678,27 @@ if ($("exitBtn")) $("exitBtn").onclick = () => { location.href = "https://www.go
 document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => doShare(b.dataset.shareScope || "page", b.dataset.share));
 if ($("sharePageBtn")) $("sharePageBtn").onclick = () => doShare("page", "native");
 
+// Classic top navbar: mobile menu toggle + shrink/blur on scroll
+const topNavbar = $("topNavbar"), navMenuBtn = $("navMenuBtn");
+function setNavMenu(open) {
+  if (!topNavbar || !navMenuBtn) return;
+  topNavbar.classList.toggle("menu-open", open);
+  navMenuBtn.setAttribute("aria-expanded", String(open));
+  navMenuBtn.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+}
+if (navMenuBtn) navMenuBtn.onclick = (e) => { e.stopPropagation(); setNavMenu(!topNavbar.classList.contains("menu-open")); };
+document.querySelectorAll(".navbar-link").forEach(a => a.addEventListener("click", () => setNavMenu(false)));
+document.addEventListener("click", (e) => { if (topNavbar && !topNavbar.contains(e.target)) setNavMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNavMenu(false); });
+let navScrollTicking = false;
+window.addEventListener("scroll", () => {
+  if (navScrollTicking) return; navScrollTicking = true;
+  requestAnimationFrame(() => {
+    if (topNavbar) topNavbar.classList.toggle("scrolled", window.scrollY > 24);
+    navScrollTicking = false;
+  });
+}, { passive: true });
+
 // Pager keeps the URL shareable (page is in the query string)
 if ($("prevBtn")) $("prevBtn").onclick = () => { if (state.page > 1) { state.page--; syncBrowseUrl(); browse(); window.scrollTo({ top: 0, behavior: "smooth" }); } };
 if ($("nextBtn")) $("nextBtn").onclick = () => { state.page++; syncBrowseUrl(); browse(); window.scrollTo({ top: 0, behavior: "smooth" }); };
@@ -373,11 +717,14 @@ window.addEventListener("popstate", () => {
 });
 
 // Player controls (watch page)
+initPlayerControls();
 if ($("dlHd")) $("dlHd").onclick = () => state.files && saveFile(state.files.video_high || state.files.video_low, state.files.title);
 if ($("dlSd")) $("dlSd").onclick = () => state.files && saveFile(state.files.video_low || state.files.video_high, state.files.title);
-if ($("qualityBtn")) $("qualityBtn").onclick = () => { state.quality = state.quality === "high" ? "low" : "high"; playCurrent(); };
+if ($("qualityBtn")) $("qualityBtn").onclick = switchQuality;
 if ($("favBtn")) $("favBtn").onclick = () => state.current && toggleFav(state.current);
 if ($("closePlayer")) $("closePlayer").onclick = () => {
+  saveResume(true);
+  if (state.hls) { try { state.hls.destroy(); } catch { /* already gone */ } state.hls = null; }
   const v = $("player"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
   if (history.length > 1) history.back(); else location.href = "/";
 };
