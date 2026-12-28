@@ -678,6 +678,27 @@ if ($("exitBtn")) $("exitBtn").onclick = () => { location.href = "https://www.go
 document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => doShare(b.dataset.shareScope || "page", b.dataset.share));
 if ($("sharePageBtn")) $("sharePageBtn").onclick = () => doShare("page", "native");
 
+// Classic top navbar: mobile menu toggle + shrink/blur on scroll
+const topNavbar = $("topNavbar"), navMenuBtn = $("navMenuBtn");
+function setNavMenu(open) {
+  if (!topNavbar || !navMenuBtn) return;
+  topNavbar.classList.toggle("menu-open", open);
+  navMenuBtn.setAttribute("aria-expanded", String(open));
+  navMenuBtn.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+}
+if (navMenuBtn) navMenuBtn.onclick = (e) => { e.stopPropagation(); setNavMenu(!topNavbar.classList.contains("menu-open")); };
+document.querySelectorAll(".navbar-link").forEach(a => a.addEventListener("click", () => setNavMenu(false)));
+document.addEventListener("click", (e) => { if (topNavbar && !topNavbar.contains(e.target)) setNavMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNavMenu(false); });
+let navScrollTicking = false;
+window.addEventListener("scroll", () => {
+  if (navScrollTicking) return; navScrollTicking = true;
+  requestAnimationFrame(() => {
+    if (topNavbar) topNavbar.classList.toggle("scrolled", window.scrollY > 24);
+    navScrollTicking = false;
+  });
+}, { passive: true });
+
 // Pager keeps the URL shareable (page is in the query string)
 if ($("prevBtn")) $("prevBtn").onclick = () => { if (state.page > 1) { state.page--; syncBrowseUrl(); browse(); window.scrollTo({ top: 0, behavior: "smooth" }); } };
 if ($("nextBtn")) $("nextBtn").onclick = () => { state.page++; syncBrowseUrl(); browse(); window.scrollTo({ top: 0, behavior: "smooth" }); };

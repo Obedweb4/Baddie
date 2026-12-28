@@ -59,20 +59,30 @@
   </nav>
 </aside>
 
-<header class="topbar">
-  <div class="bar">
-    <span class="mobile-logo"><a class="logo" href="/" aria-label="Baddie home"><span class="logo-mark">B</span><span class="logo-word">Baddie<small>After dark · 18+</small></span></a></span>
-    <form class="search" id="searchForm" action="/search" method="get">
+<header class="topbar navbar" id="topNavbar">
+  <div class="bar navbar-inner">
+    <a class="logo navbar-logo" href="/" aria-label="Baddie home"><span class="logo-mark">B</span><span class="logo-word">Baddie<small>After dark · 18+</small></span></a>
+    <button class="nav-menu-btn" id="navMenuBtn" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="navbarLinks"><span aria-hidden="true">☰</span></button>
+    <nav class="navbar-links" id="navbarLinks" aria-label="Top navigation">
+      <a class="navbar-link" href="/">Home</a>
+      <a class="navbar-link" href="/categories">Categories</a>
+      <a class="navbar-link active" href="/search" aria-current="page">Search</a>
+      <a class="navbar-link" href="/favorites">Favorites</a>
+      <a class="navbar-link" href="/history">History</a>
+      <a class="navbar-link" href="/batch">Batch</a>
+    </nav>
+    <form class="search navbar-search" id="searchForm" action="/search" method="get" role="search">
       <select id="mode" name="mode" aria-label="Search mode">
         <option value="search">Videos</option>
         <option value="category">Category</option>
         <option value="actor">Actor</option>
       </select>
-      <input id="query" name="q" placeholder="Search videos, category slug or actor name…" autocomplete="off">
+      <input id="query" name="q" placeholder="Search videos…" autocomplete="off" aria-label="Search query">
       <button class="btn" type="submit">Search</button>
     </form>
-    <button class="btn ghost" id="pasteBtn" type="button">Paste link</button>
-    <button class="btn ghost" id="sharePageBtn" type="button" aria-label="Share this page">↗ Share</button>
+    <span class="navbar-badge" aria-label="Adults only, 18 plus">18+</span>
+    <button class="btn ghost navbar-action" id="pasteBtn" type="button">Paste link</button>
+    <button class="btn ghost navbar-action" id="sharePageBtn" type="button" aria-label="Share this page">↗ Share</button>
   </div>
 </header>
 
