@@ -2,7 +2,7 @@
 
 A smart single-page website for the XNXX endpoints on the Obed Tech API
 (https://apis.obedtech.co.ke). No build step and no API key in the frontend —
-it calls your public API, which holds the RapidAPI key server-side.
+it calls your public API,  server-side.
 
 ## Features
 - 18+ age gate
