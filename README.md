@@ -15,10 +15,6 @@ it calls your public API,  server-side.
 - Favorites and watch history (saved in the browser)
 - Pagination and Load more
 
-## Deploy
-Upload `index.html` to a new GitHub repo and import it in Vercel
-(framework preset: Other), or drag the folder into Netlify Drop.
-Then point your domain (for example baddie.obedtech.co.ke) at it.
 
 ## API used
 Base: https://apis.obedtech.co.ke/api/v1/xnxx
