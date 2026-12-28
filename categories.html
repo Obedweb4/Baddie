@@ -20,19 +20,22 @@
 <body data-page="categories">
 <div id="agegate">
   <div class="gate">
+    <div class="gate-logo">Bad<em>die</em></div>
     <div class="big">18+</div>
     <h1>Adults only</h1>
     <p class="muted">This website contains adult content. By entering you confirm you are 18 years or older and it is legal to view adult content where you live.</p>
-    <div class="row" style="justify-content:center">
-      <button class="btn" id="enterBtn" type="button">I am 18+ — Enter</button>
-      <button class="btn ghost" type="button" onclick="location.href='https://www.google.com'">Exit</button>
+    <div class="row center-row">
+      <button class="btn" id="enterBtn" type="button">▶ I am 18+ — Enter Baddie</button>
+      <button class="btn ghost" type="button" id="exitBtn">Exit</button>
     </div>
+    <div class="gate-points"><span>HD streaming</span><span>Shareable links</span><span>Private library</span></div>
+    <p class="muted gate-note">Your age confirmation is remembered only for this browser session. Favorites and history stay in your browser storage — see <a href="/privacy">Privacy</a>.</p>
   </div>
 </div>
 
 <header>
   <div class="bar">
-    <a class="logo" href="/" aria-label="Baddie home"><b>B</b><span>BADDIE<small>WATCH · DOWNLOAD · 18+</small></span></a>
+    <a class="logo" href="/" aria-label="Baddie home"><span class="logo-mark">B</span><span class="logo-word">Bad<em>die</em><small>Premium · 18+</small></span></a>
     <form class="search" id="searchForm" action="/search" method="get">
       <select id="mode" name="mode" aria-label="Search mode">
         <option value="search">Videos</option>
@@ -56,8 +59,8 @@
 
 <main>
   <section class="hero pagehero">
-    <p class="eyebrow">18+ · Categories</p>
-    <h1>Browse <span>categories</span></h1>
+    <p class="eyebrow">18+ · Pick your pleasure</p>
+    <h1>Pick your <span>pleasure</span></h1>
     <p>Pick a category — each one opens a clean, shareable results page.</p>
   </section>
   <section class="categorygrid" aria-label="Video categories">
@@ -80,13 +83,21 @@
   </section>
 </main>
 
+<nav class="bottomnav" aria-label="Mobile navigation"><a href="/" class=""><span>⌂</span>Home</a><a href="/categories" class="active"><span>▦</span>Categories</a><a href="/favorites" class=""><span>★</span>Favorites</a><a href="/history" class=""><span>◷</span>History</a><a href="/batch" class=""><span>⬇</span>Batch</a></nav>
+
 <footer>
+  <div class="foot-brand">Bad<em>die</em></div>
+  <p class="foot-tag">Watch · Download · Adults only 18+</p>
   <nav class="footnav" aria-label="Footer navigation">
       <a href="/">Home</a>
       <a href="/categories">Categories</a>
       <a href="/favorites">★ Favorites</a>
       <a href="/history">History</a>
       <a href="/batch">Batch download</a>
+      <a href="/about">About</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/dmca">DMCA / Report</a>
   </nav>
   <div class="sharebar" aria-label="Share">
           <span class="sharelabel">Share Baddie</span>
@@ -96,7 +107,7 @@
           <button class="sharebtn" type="button" data-share-scope="page" data-share="x"><span class="dot">X</span>X</button>
           <button class="sharebtn" type="button" data-share-scope="page" data-share="telegram"><span class="dot">TG</span>Telegram</button>
         </div>
-  <p>Baddie · Adults only (18+) · Powered by <a href="https://apis.obedtech.co.ke">Obed Tech API</a></p>
+  <p>Baddie · Adults only (18+) · Powered by <a href="https://apis.obedtech.co.ke" target="_blank" rel="noopener noreferrer">Obed Tech API</a></p>
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/assets/app.js" defer></script>
